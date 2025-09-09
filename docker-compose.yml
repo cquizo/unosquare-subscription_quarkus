@@ -1,0 +1,111 @@
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: subscription_mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: rootpassword
+      MYSQL_DATABASE: subscription_db
+      MYSQL_USER: user
+      MYSQL_PASSWORD: password
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql
+    command: >
+      --default-authentication-plugin=mysql_native_password
+      --innodb-buffer-pool-size=3G
+      --innodb-redo-log-capacity=536870912
+      --innodb-flush-log-at-trx-commit=0
+      --innodb-flush-method=O_DIRECT
+      --max-connections=2500
+      --tmp-table-size=256M
+      --max-heap-table-size=256M
+      --thread-cache-size=300
+      --key-buffer-size=512M
+      --sort-buffer-size=8M
+      --read-buffer-size=4M
+      --read-rnd-buffer-size=16M
+      --myisam-sort-buffer-size=256M
+      --table-open-cache=16000
+      --open-files-limit=262144
+      --skip-name-resolve
+      --innodb-thread-concurrency=0
+      --innodb-read-io-threads=32
+      --innodb-write-io-threads=32
+      --innodb-purge-threads=16
+      --innodb-page-cleaners=16
+      --performance-schema=OFF
+      --innodb-doublewrite=OFF
+      --wait-timeout=120
+      --interactive-timeout=120
+      --transaction-isolation=READ-COMMITTED
+      --innodb-lock-wait-timeout=2
+      --innodb-adaptive-hash-index=ON
+      --innodb-adaptive-flushing=ON
+      --innodb-flush-neighbors=0
+      --sync-binlog=0
+      --max-allowed-packet=512M
+      --net-buffer-length=16K
+      --back-log=2500
+    networks:
+      - subscription_network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "user", "-ppassword"]
+      timeout: 10s
+      retries: 3
+      interval: 5s
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          memory: 6G
+          cpus: '8.0'
+    ulimits:
+      nofile:
+        soft: 524288
+        hard: 524288
+
+  app:
+    build: .
+    container_name: subscription_app
+    ports:
+      - "8080:8080"
+    environment:
+      - QUARKUS_DATASOURCE_JDBC_URL=jdbc:mysql://mysql:3306/subscription_db?useUnicode=true&characterEncoding=UTF-8&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC&cachePrepStmts=true&useServerPrepStmts=true&prepStmtCacheSize=2000&prepStmtCacheSqlLimit=16384&useLocalSessionState=true&useLocalTransactionState=true&rewriteBatchedStatements=true&cacheResultSetMetadata=true&cacheServerConfiguration=true&elideSetAutoCommits=true&maintainTimeStats=false&tcpKeepAlive=true&tcpNoDelay=true&socketTimeout=5000&connectTimeout=2000
+      - QUARKUS_DATASOURCE_USERNAME=user
+      - QUARKUS_DATASOURCE_PASSWORD=password
+      - QUARKUS_HTTP_IO_THREADS=256
+      - QUARKUS_DATASOURCE_JDBC_MAX_SIZE=1500
+      - QUARKUS_DATASOURCE_JDBC_MIN_SIZE=500
+      - QUARKUS_DATASOURCE_JDBC_ACQUISITION_TIMEOUT=1S
+      - JAVA_OPTS=-Xmx10g -Xms8g -XX:+UseG1GC -XX:MaxGCPauseMillis=50 -XX:+UseStringDeduplication -XX:+OptimizeStringConcat -XX:+UseCompressedOops -XX:+DisableExplicitGC -XX:+UseNUMA -Djava.security.egd=file:/dev/./urandom -Djava.awt.headless=true -Dfile.encoding=UTF-8 -Duser.timezone=UTC
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - subscription_network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/q/health", "--max-time", "2"]
+      timeout: 3s
+      retries: 2
+      interval: 5s
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          memory: 12G
+          cpus: '10.0'
+    ulimits:
+      nofile:
+        soft: 1048576
+        hard: 1048576
+
+volumes:
+  mysql_data:
+
+networks:
+  subscription_network:
+    driver: bridge
